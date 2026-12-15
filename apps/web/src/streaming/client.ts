@@ -14,6 +14,8 @@ export interface ConsoleInfo {
 }
 export type StreamState = 'idle'|'provisioning'|'negotiating'|'connected'|'disconnected'|'failed';
 
+const MAX_GAMEPADS = 3;
+
 export function peerFailureDetail(iceState: RTCIceConnectionState, relay: boolean) {
   const hint = relay ? 'TLS relay is on; check that TURN over TLS on TCP 443 is reachable.' : 'TLS relay is off; try enabling it in Streaming settings if configured.';
   return 'The Xbox peer connection ended (ICE: ' + iceState + '). ' + hint;
@@ -182,7 +184,22 @@ export class RemotePlayClient {
         startInput();
         const modes: InputMode[] = inputs ?? ['controller', 'overlay'];
         if (readGamepads()) {
-          new Gamepad(0, gamepadOptions(this.options)).attach(player);
+          for (let slot = 0; slot < MAX_GAMEPADS; slot++) {
+            const pad = new Gamepad(slot, gamepadOptions(this.options));
+            pad.attach(player);
+            if (slot > 0) {
+              const connected = Array.from(readGamepads() ?? []).some(gp => gp?.connected && gp.index === slot);
+              player._channels.control.sendGamepadState(slot, connected);
+            }
+          }
+          const onGamepadToggle = (event: Event) => {
+            const gp = (event as GamepadEvent).gamepad;
+            if (gp && gp.index > 0 && gp.index < MAX_GAMEPADS) {
+              player._channels.control.sendGamepadState(gp.index, event.type === 'gamepadconnected');
+            }
+          };
+          window.addEventListener('gamepadconnected', onGamepadToggle, { signal });
+          window.addEventListener('gamepaddisconnected', onGamepadToggle, { signal });
           this.options.onInputsReady?.(modes, player);
         } else {
           player._channels.control.sendGamepadState(0, true);
