@@ -14,7 +14,7 @@ export interface ConsoleInfo {
 }
 export type StreamState = 'idle'|'provisioning'|'negotiating'|'connected'|'disconnected'|'failed';
 
-const MAX_GAMEPADS = 3;
+const MAX_GAMEPADS = 4;
 
 export function peerFailureDetail(iceState: RTCIceConnectionState, relay: boolean) {
   const hint = relay ? 'TLS relay is on; check that TURN over TLS on TCP 443 is reachable.' : 'TLS relay is off; try enabling it in Streaming settings if configured.';
