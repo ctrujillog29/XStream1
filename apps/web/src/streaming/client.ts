@@ -24,7 +24,7 @@ export function peerFailureDetail(iceState: RTCIceConnectionState, relay: boolea
 export function gamepadOptions(options: StreamOptions) {
   return {
     enable_keyboard: false, enable_vibration: false,
-    gamepad_deadzone: Math.max(0, Math.min(0.95, options.deadzone ?? 0.2)),
+    gamepad_deadzone: Math.max(0.22, Math.min(0.95, options.deadzone ?? 0.25)),
     gamepad_mapping: {
       A: options.swapAB ? '1' : '0', B: options.swapAB ? '0' : '1', X: '2', Y: '3',
       LeftShoulder: '4', RightShoulder: '5', LeftTrigger: '6', RightTrigger: '7',
@@ -84,6 +84,16 @@ function release(path: string) {
   });
   pendingReleases.set(path, cleanup);
   return cleanup;
+}
+
+function getActiveBrowserGamepads(): globalThis.Gamepad[] {
+  const raw = readGamepads() ?? (navigator.getGamepads ? navigator.getGamepads() : []);
+  const active: globalThis.Gamepad[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const g = raw[i];
+    if (g && g.connected) active.push(g);
+  }
+  return active;
 }
 
 export class RemotePlayClient {
@@ -179,33 +189,74 @@ export class RemotePlayClient {
       if (this.options.onKeyboard) enableSystemKeyboard(player, this.options.onKeyboard);
       const input = player._channels.input;
       const startInput = input.start.bind(input);
-      // The player's message handshake resets controller slot zero immediately before starting input.
+
       input.start = () => {
         startInput();
         const modes: InputMode[] = inputs ?? ['controller', 'overlay'];
-        if (readGamepads()) {
+        const initialGamepads = getActiveBrowserGamepads();
+
+        if (initialGamepads.length > 0) {
+          const pads: Gamepad[] = [];
           for (let slot = 0; slot < MAX_GAMEPADS; slot++) {
             const pad = new Gamepad(slot, gamepadOptions(this.options));
             pad.attach(player);
+            // Detenemos cualquier intervalo interno duplicado de la librería para evitar saturación en ChromeOS
+            const internalPad = pad as unknown as { _interval?: ReturnType<typeof setInterval>; stop?: () => void };
+            if (internalPad._interval) {
+              clearInterval(internalPad._interval);
+              internalPad._interval = undefined;
+            }
+            pads.push(pad);
             if (slot > 0) {
-              const connected = Array.from(readGamepads() ?? []).some(gp => gp?.connected && gp.index === slot);
-              player._channels.control.sendGamepadState(slot, connected);
+              player._channels.control.sendGamepadState(slot, slot < initialGamepads.length);
             }
           }
-          const onGamepadToggle = (event: Event) => {
-            const gp = (event as GamepadEvent).gamepad;
-            if (gp && gp.index > 0 && gp.index < MAX_GAMEPADS) {
-              player._channels.control.sendGamepadState(gp.index, event.type === 'gamepadconnected');
+
+          let rafId = 0;
+          let lastTimestamps: number[] = [-1, -1, -1, -1];
+          const pollAllGamepads = () => {
+            if (signal.aborted) return;
+            const activeList = getActiveBrowserGamepads();
+            for (let slot = 0; slot < MAX_GAMEPADS; slot++) {
+              const gp = activeList[slot];
+              const pad = pads[slot] as unknown as {
+                update?: (gp: globalThis.Gamepad) => void;
+                _gamepadIndex?: number;
+                gamepadIndex?: number;
+              };
+              if (gp && pad) {
+                pad._gamepadIndex = gp.index;
+                pad.gamepadIndex = gp.index;
+                // Solo procesamos el frame si el mando reportó un cambio real (evita cola Bluetooth en PS/Nintendo)
+                if (gp.timestamp !== lastTimestamps[slot]) {
+                  lastTimestamps[slot] = gp.timestamp;
+                  if (typeof pad.update === 'function') {
+                    pad.update(gp);
+                  }
+                }
+              }
+            }
+            rafId = requestAnimationFrame(pollAllGamepads);
+          };
+          rafId = requestAnimationFrame(pollAllGamepads);
+          signal.addEventListener('abort', () => cancelAnimationFrame(rafId), { once: true });
+
+          const syncConnectedStates = () => {
+            const current = getActiveBrowserGamepads();
+            for (let slot = 1; slot < MAX_GAMEPADS; slot++) {
+              player._channels.control.sendGamepadState(slot, slot < current.length);
             }
           };
-          window.addEventListener('gamepadconnected', onGamepadToggle, { signal });
-          window.addEventListener('gamepaddisconnected', onGamepadToggle, { signal });
+
+          window.addEventListener('gamepadconnected', syncConnectedStates, { signal });
+          window.addEventListener('gamepaddisconnected', syncConnectedStates, { signal });
           this.options.onInputsReady?.(modes, player);
         } else {
           player._channels.control.sendGamepadState(0, true);
           this.options.onInputsReady?.(modes.filter(mode => mode !== 'controller'), player);
         }
       };
+
       player.onConnectionStateChange((state) => {
         if (this.active !== attempt) return;
         if (state === 'connected') {
