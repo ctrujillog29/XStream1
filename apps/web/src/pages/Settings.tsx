@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { Controller } from '../controllers/useControllers'
 import type { Fit, Preferences } from '../settings/preferences'
 import { PadGroups, padStyle } from '../components/PadGroups'
+import { GamepadTester } from '../components/GamepadTester'
 import { Link, message } from '../components/ui'
 
 interface Props {
@@ -83,8 +84,12 @@ export default function Settings({ tab, name, profile, controllers, preferences,
             <label className="field"><span>Preferred input<small>Automatic uses native touch on supported touchscreens or the on-screen controller when no gamepad is connected.</small></span><select value={preferences.preferredInput} onChange={e => update({ preferredInput: e.target.value as Preferences['preferredInput'] })}>
               <option value="auto">Automatic</option>{Object.entries(inputLabels).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
             </select></label>
-            <label className="field"><span>Stick deadzone ({Math.round(preferences.deadzone * 100)}%)</span><input aria-label="Stick deadzone" type="range" min="0" max="40" value={Math.round(preferences.deadzone * 100)} onChange={e => update({ deadzone: Number(e.target.value) / 100 })} /></label>
+            <label className="field"><span>Stick deadzone ({Math.round(preferences.deadzone * 100)}%)</span><input aria-label="Stick deadzone" type="range" min="0" max="60" value={Math.round(preferences.deadzone * 100)} onChange={e => update({ deadzone: Number(e.target.value) / 100 })} /></label>
             <label className="field"><span>Swap A and B buttons</span><input type="checkbox" checked={preferences.swapAB} onChange={e => update({ swapAB: e.target.checked })} /></label>
+            <GamepadTester
+              deadzone={preferences.deadzone}
+              onDeadzoneChange={(value) => update({ deadzone: value })}
+            />
           </section>
           <section className="card"><h2>On-screen controller</h2><p>Drag the sticks and hold the buttons to play. On a keyboard, WASD moves, arrow keys aim, and J, K, U, I press A, B, X, Y.</p>
             <div className="pad-preview" aria-label="Controller layout preview"><div className="input-surface mode-overlay" data-mirrored={preferences.overlayMirrored} style={padStyle(preferences)}>
