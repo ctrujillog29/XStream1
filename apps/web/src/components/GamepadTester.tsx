@@ -56,7 +56,7 @@ export function GamepadTester({ deadzone, onDeadzoneChange }: GamepadTesterProps
 
   const autoCalibrate = () => {
     const restNoise = Math.max(leftMag, rightMag);
-    const recommended = Math.min(0.6, Math.max(0.15, Math.ceil((restNoise + 0.05) * 100) / 100));
+    const recommended = Math.min(0.7, Math.max(0.15, Math.ceil((restNoise + 0.05) * 100) / 100));
     onDeadzoneChange(recommended);
   };
 
@@ -176,7 +176,7 @@ export function GamepadTester({ deadzone, onDeadzoneChange }: GamepadTesterProps
             <input
               type="range"
               min="0.05"
-              max="0.60"
+              max="0.70"
               step="0.01"
               value={deadzone}
               onChange={(e) => onDeadzoneChange(parseFloat(e.target.value))}
